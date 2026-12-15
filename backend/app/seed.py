@@ -1,0 +1,51 @@
+"""Development seed: users, and the sample shop connection (schema synced with sensible defaults)."""
+import logging
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .models import Connection, SchemaTable, User
+from .services import get_credential, make_user_connector, save_credential, sync_connection
+
+log = logging.getLogger("querywise.seed")
+
+DEV_USERS = [
+    ("admin@querywise.local", "Asha Admin", "admin"),
+    ("analyst@querywise.local", "Ravi Analyst", "editor"),
+    ("viewer@querywise.local", "Veda Viewer", "viewer"),
+]
+SENSITIVE = {("customers", "email"), ("customers", "phone")}
+EXCLUDED_TABLES = {"employee_salaries"}
+
+
+def seed(db: Session) -> None:
+    for email, name, role in DEV_USERS:
+        if not db.scalar(select(User).where(User.email == email)):
+            db.add(User(email=email, name=name, role=role))
+    db.commit()
+    s = get_settings()
+    if not s.seed_demo or db.scalar(select(Connection)):
+        return
+    conn = Connection(name="Sample shop", type="postgres", host=s.sampledb_host, port=s.sampledb_port,
+                      database=s.sampledb_name, row_limit=s.default_row_limit, timeout_s=s.default_timeout_s)
+    db.add(conn)
+    db.commit()
+    # Local only: the seeded database role `analyst` stands in for each user's own login.
+    for u in db.scalars(select(User)):
+        save_credential(db, conn.id, u.id, "analyst", {"password": "analyst"})
+    sync_demo(db, conn)
+
+
+def sync_demo(db: Session, conn: Connection) -> None:
+    admin = db.scalar(select(User).where(User.role == "admin"))
+    try:
+        sync_connection(db, conn, make_user_connector(db, conn, admin))
+    except Exception as e:  # noqa: BLE001 - database may not be up yet; admin can press Sync
+        log.warning("Sample database not reachable yet (%s). Press Sync on the Connections page.", e)
+        return
+    for t in db.scalars(select(SchemaTable).where(SchemaTable.connection_id == conn.id)):
+        t.included = t.schema == "shop" and t.name not in EXCLUDED_TABLES
+        for c in t.columns:
+            c.sensitive = (t.name, c.name) in SENSITIVE
+    db.commit()
