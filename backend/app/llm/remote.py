@@ -4,7 +4,6 @@ import re
 
 import httpx
 
-from ..config import get_settings
 from .base import GenerateRequest, GenerateResult, LLMError, LLMProvider
 
 SYSTEM = (
@@ -37,13 +36,15 @@ def _parse(raw: str) -> GenerateResult:
 class OllamaProvider(LLMProvider):
     name = "ollama"
 
+    def __init__(self, model: str, base_url: str, api_key: str = "", max_tokens: int = 1500):
+        self.model, self.base_url = model, base_url.rstrip("/")
+
     def generate_sql(self, req: GenerateRequest) -> GenerateResult:
-        s = get_settings()
         try:
             r = httpx.post(
-                f"{s.ollama_url}/api/chat",
+                f"{self.base_url}/api/chat",
                 json={
-                    "model": s.ollama_model, "stream": False, "format": "json",
+                    "model": self.model, "stream": False, "format": "json",
                     "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": _prompt(req)}],
                 },
                 timeout=120,
@@ -51,22 +52,24 @@ class OllamaProvider(LLMProvider):
             r.raise_for_status()
             return _parse(r.json()["message"]["content"])
         except httpx.HTTPError as e:
-            raise LLMError(f"Ollama is not reachable at {s.ollama_url}: {e}") from e
+            raise LLMError(f"Ollama is not reachable at {self.base_url}: {e}") from e
 
 
 class AnthropicProvider(LLMProvider):
     name = "anthropic"
 
+    def __init__(self, model: str, base_url: str = "", api_key: str = "", max_tokens: int = 1500):
+        self.model, self.api_key, self.max_tokens = model, api_key, max_tokens
+
     def generate_sql(self, req: GenerateRequest) -> GenerateResult:
-        s = get_settings()
-        if not s.anthropic_api_key:
-            raise LLMError("ANTHROPIC_API_KEY is not set.")
+        if not self.api_key:
+            raise LLMError("This agent has no API key. Add one in Configuration > Agents.")
         try:
             r = httpx.post(
                 "https://api.anthropic.com/v1/messages",
-                headers={"x-api-key": s.anthropic_api_key, "anthropic-version": "2023-06-01"},
+                headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01"},
                 json={
-                    "model": s.anthropic_model, "max_tokens": 1500, "system": SYSTEM,
+                    "model": self.model, "max_tokens": self.max_tokens, "system": SYSTEM,
                     "messages": [{"role": "user", "content": _prompt(req)}],
                 },
                 timeout=60,

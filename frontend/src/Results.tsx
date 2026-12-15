@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, downloadCsv, type Rows, type Run } from "./api";
-import { errText, useToast } from "./ui";
+import { errText, useSession, useToast } from "./ui";
 
 export function Results({ run, onCancel }: { run: Run; onCancel: () => void }) {
   const toast = useToast();
+  const { prefs } = useSession();
+  const [shown, setShown] = useState(prefs.results_page_size);
   const [data, setData] = useState<Rows | null>(null);
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
 
   useEffect(() => {
     setData(null);
+    setShown(prefs.results_page_size);
     if (run.status === "done") api<Rows>(`/runs/${run.id}/rows?limit=1000`).then(setData).catch((e) => toast(errText(e)));
-  }, [run.id, run.status, toast]);
+  }, [run.id, run.status, toast, prefs.results_page_size]);
 
   const rows = useMemo(() => {
     if (!data || !sort) return data?.rows ?? [];
@@ -64,12 +67,18 @@ export function Results({ run, onCancel }: { run: Run; onCancel: () => void }) {
             ))}
           </tr></thead>
           <tbody>
-            {rows.map((r, ri) => (
+            {rows.slice(0, shown).map((r, ri) => (
               <tr key={ri}>{r.map((v, ci) => <td key={ci} className={isNum(ci) ? "num" : ""}>{v === null ? <span className="muted">null</span> : String(v)}</td>)}</tr>
             ))}
           </tbody>
         </table>
       </div>
+      {rows.length > shown && (
+        <div className="row end">
+          <span className="muted small grow">Showing {shown} of {rows.length} rows</span>
+          <button className="btn sm" onClick={() => setShown(shown + prefs.results_page_size)}>Show more</button>
+        </div>
+      )}
     </div>
   );
 }

@@ -43,7 +43,7 @@ export default function TablesPage() {
 
   return (
     <div>
-      <div className="page-head"><div><h1 className="title">Tables</h1>
+      <div className="page-head"><div><h2 className="h3">Tables</h2>
         <p className="muted">Choose which tables the AI may use. Hidden columns never reach the AI; sensitive columns block any query that selects or filters on them.</p></div>
         {list && conn !== null && <ConnectionSelect list={list} value={conn} onChange={(id) => { setConnId(id); setSel(null); }} />}</div>
       <div className="stats">

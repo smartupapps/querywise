@@ -103,7 +103,7 @@ Copy `.env.example` to `.env` in the repository root (Docker Compose reads it) o
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `fake` | `fake` (fixed SQL for the sample questions), `ollama` or `anthropic` |
+| `LLM_PROVIDER` | `fake` | First start only: seeds the "Default agent" (`fake`, `ollama` or `anthropic`). Afterwards manage agents in **Configuration > Agents** |
 | `OLLAMA_MODEL`, `OLLAMA_URL` | `qwen2.5-coder:7b`, `http://localhost:11434` | Local model settings |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | empty, `claude-sonnet-5-5` | Needed for `anthropic` |
 | `MASTER_KEY` | dev key | 32 random bytes, base64; encrypts stored database logins. Change it for anything beyond local use; changing it makes saved logins unreadable. |
@@ -132,17 +132,18 @@ The test model (`LLM_PROVIDER=fake`) answers the eight sample-shop questions wit
 
 ### Using a real model
 
-- **Ollama in Docker:** set `LLM_PROVIDER=ollama`, run `docker compose --profile ollama up`, then `docker compose exec ollama ollama pull qwen2.5-coder:7b`. If the API runs on your machine with Ollama installed natively, the default `OLLAMA_URL` works.
-- **Anthropic:** set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. Each question is billed to that key.
+- **Ollama in Docker:** set `LLM_PROVIDER=ollama` before the first start (or add an Ollama agent in **Configuration > Agents**), run `docker compose --profile ollama up`, then `docker compose exec ollama ollama pull qwen2.5-coder:7b`. If the API runs on your machine with Ollama installed natively, the default `OLLAMA_URL` works.
+- **Anthropic:** add an Anthropic agent in **Configuration > Agents** with your API key (stored encrypted, never shown again), or set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` before the first start. Each question is billed to that key.
 
 Both sit behind one interface (`backend/app/llm/base.py`), so a new provider is one class. Neither was exercised against a live model in this MVP; the fake model is what the tests use.
 
 ### Connecting your own database
 
-Sign in as Asha Admin, open **Connections**, add a connection (PostgreSQL, Snowflake or Oracle), then add your own database login for it. Open **Tables**, sync the schema and tick the tables the AI may use. Use a read-only database login. When QueryWise runs in Docker, `localhost` means the container, so use `host.docker.internal` (Docker Desktop) to reach a database on your machine.
+Sign in as Asha Admin, open **Configuration > Database**, add a connection (PostgreSQL, Snowflake or Oracle), then add your own database login for it. Choose **Choose tables**, sync the schema and tick the tables the AI may use. Use a read-only database login. When QueryWise runs in Docker, `localhost` means the container, so use `host.docker.internal` (Docker Desktop) to reach a database on your machine.
 
 ## What it does
 
+- **Configuration** screen with three tabs: **Database**, **Agents** (named model setups with provider, model and encrypted API key; one is the default and each connection can pick its own) and **User preferences** (default connection, rows shown at a time).
 - **Connections** for PostgreSQL, Snowflake and Oracle. Admins add a connection; **each user adds their own database login**, and queries run under it, so the database's own permissions apply. Logins are encrypted with AES-256-GCM using a local master key (the stand-in for cloud KMS) and are never returned by any API. **Test** warns if a login can write data.
 - **Tables**: admins sync the schema, then tick which tables the AI may use, hide columns, mark columns sensitive and add one-line notes. New tables start excluded.
 - **Ask**: type a question, get SQL in the connection's dialect, a plain-language explanation, the tables used, and the result of each safety check.

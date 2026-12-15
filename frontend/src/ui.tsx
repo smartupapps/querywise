@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Connection, type User } from "./api";
+import { api, type Agent, type Connection, type Preferences, type User } from "./api";
 
-export interface Session { user: User; llmProvider: string; suggestions: string[]; signOut: () => void }
+export interface Session {
+  user: User; suggestions: string[]; prefs: Preferences; setPrefs: (p: Preferences) => void; signOut: () => void;
+}
 export const SessionCtx = createContext<Session>(null as never);
 export const useSession = () => useContext(SessionCtx);
 
@@ -59,3 +61,10 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 }
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function useAgents() {
+  const [list, setList] = useState<Agent[] | null>(null);
+  const reload = useCallback(() => api<Agent[]>("/agents").then(setList), []);
+  useEffect(() => { reload(); }, [reload]);
+  return { list, reload };
+}

@@ -112,3 +112,6 @@ textarea.code{white-space:pre;min-height:220px;font-size:14px}
 .modal{background:var(--card);border-radius:16px;padding:22px;max-width:480px;width:100%}
 @media (max-width:1100px){.answer,.tables-layout{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:860px){.shell{grid-template-columns:minmax(0,1fr)}.side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center}.nav{flex-direction:row;flex-wrap:wrap}.side-foot{margin:0}.askrow{flex-direction:column}.two{grid-template-columns:1fr}}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:14px 0 20px}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px;font:inherit;font-weight:600;color:var(--muted,#667);cursor:pointer}
+.tabs button.on{color:inherit;border-bottom-color:var(--accent,#2563eb)}

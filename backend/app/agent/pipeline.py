@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..llm import get_provider
 from ..llm.base import GenerateRequest, LLMError
-from ..models import Connection, Question, SchemaTable, User
+from ..models import Agent, Connection, Question, SchemaTable, User
 from ..services import get_credential, load_schema, make_user_connector
 from .validator import Check, Validation, validate
 
@@ -99,13 +99,25 @@ def full_check(db: Session, conn: Connection, user: User, sql: str, dialect: str
     return v
 
 
+def pick_agent(db: Session, conn: Connection) -> Agent | None:
+    """The connection's own agent, else the default agent."""
+    if conn.agent_id and (a := db.get(Agent, conn.agent_id)):
+        return a
+    return db.scalar(select(Agent).where(Agent.is_default.is_(True)))
+
+
 def ask(db: Session, user: User, conn: Connection, text: str) -> Question:
     from ..connectors.registry import CONNECTORS
 
     dialect = CONNECTORS[conn.type].dialect
     steps = [{"name": "Understand", "detail": "Read the question."}]
     q = Question(user_id=user.id, connection_id=conn.id, text=text, status="error")
-    provider = get_provider()
+    agent = pick_agent(db, conn)
+    if not agent:
+        q.status, q.message = "unsupported", "No agent is configured. An admin can add one in Configuration > Agents."
+        return _save(db, q, steps)
+    q.agent_id = agent.id
+    provider = get_provider(agent)
 
     tables = retrieve(db, conn, text)
     if not tables:
@@ -124,7 +136,7 @@ def ask(db: Session, user: User, conn: Connection, text: str) -> Question:
             q.status, q.message = "unsupported", str(e)
             steps.append({"name": "Generate SQL", "detail": f"Failed: {e}"})
             return _save(db, q, steps)
-        steps.append({"name": "Generate SQL", "detail": f"{provider.name} model wrote SQL (attempt {attempt + 1})."})
+        steps.append({"name": "Generate SQL", "detail": f"Agent “{agent.name}” wrote SQL (attempt {attempt + 1})."})
         v = full_check(db, conn, user, gen.sql.rstrip(";"), dialect)
         steps.append({"name": "Check", "detail": "Passed all checks." if v.ok else v.message})
         q.generated_sql, q.explanation = (v.sql if v.ok else gen.sql), gen.explanation

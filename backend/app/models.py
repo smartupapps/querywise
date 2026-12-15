@@ -31,6 +31,7 @@ class Connection(Base):
     row_limit: Mapped[int] = mapped_column(Integer, default=1000)
     timeout_s: Mapped[int] = mapped_column(Integer, default=30)
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     tables: Mapped[list["SchemaTable"]] = relationship(back_populates="connection", cascade="all, delete-orphan")
 
 
@@ -92,6 +93,7 @@ class Question(Base):
     status: Mapped[str] = mapped_column(String(20))  # ok | refused | unsupported | error
     message: Mapped[str] = mapped_column(Text, default="")
     checks: Mapped[list] = mapped_column(JSON, default=list)
+    agent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # which agent answered
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -132,3 +134,27 @@ class SavedQuery(Base):
     sql: Mapped[str] = mapped_column(Text)
     source_question_id: Mapped[int | None] = mapped_column(ForeignKey("questions.id"), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class Agent(Base):
+    """A named model setup that writes SQL. The API key is encrypted and never returned."""
+
+    __tablename__ = "agents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    provider: Mapped[str] = mapped_column(String(20))  # fake | ollama | anthropic
+    model: Mapped[str] = mapped_column(String(200), default="")
+    base_url: Mapped[str] = mapped_column(String(300), default="")  # Ollama server
+    max_tokens: Mapped[int] = mapped_column(Integer, default=1500)
+    api_key_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class UserPreference(Base):
+    __tablename__ = "user_preferences"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    default_connection_id: Mapped[int | None] = mapped_column(
+        ForeignKey("connections.id", ondelete="SET NULL"), nullable=True
+    )
+    results_page_size: Mapped[int] = mapped_column(Integer, default=100)

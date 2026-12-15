@@ -7,7 +7,7 @@ import { ConnectionSelect, Modal, errText, useConnections, useSession, useToast 
 export interface Seed { connectionId: number; answer?: Answer; sql?: string; savedId?: number; title?: string; note?: string }
 
 export default function AskPage({ seed }: { seed: Seed | null }) {
-  const { user, suggestions } = useSession();
+  const { user, suggestions, prefs } = useSession();
   const toast = useToast();
   const { list } = useConnections();
   const [connId, setConnId] = useState<number | null>(seed?.connectionId ?? null);
@@ -23,7 +23,8 @@ export default function AskPage({ seed }: { seed: Seed | null }) {
   const runner = useRunner();
   const canRun = user.role !== "viewer";
 
-  const conn = connId ?? list?.[0]?.id ?? null;
+  const pref = list?.find((c) => c.id === prefs.default_connection_id)?.id;
+  const conn = connId ?? pref ?? list?.[0]?.id ?? null;
   const current = list?.find((c) => c.id === conn);
   const sqlNow = editing ? draft : answer?.sql ?? "";
 

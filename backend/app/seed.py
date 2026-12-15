@@ -6,7 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import Connection, SchemaTable, User
+from .models import Agent, Connection, SchemaTable, User
+from .security import encrypt_secret
 from .services import get_credential, make_user_connector, save_credential, sync_connection
 
 log = logging.getLogger("querywise.seed")
@@ -20,7 +21,20 @@ SENSITIVE = {("customers", "email"), ("customers", "phone")}
 EXCLUDED_TABLES = {"employee_salaries"}
 
 
+def seed_default_agent(db: Session) -> None:
+    """First start only: turn the old .env model settings into the default agent."""
+    if db.scalar(select(Agent)):
+        return
+    s = get_settings()
+    model = {"ollama": s.ollama_model, "anthropic": s.anthropic_model}.get(s.llm_provider, "")
+    key = encrypt_secret({"api_key": s.anthropic_api_key}) if s.llm_provider == "anthropic" and s.anthropic_api_key else None
+    db.add(Agent(name="Default agent", provider=s.llm_provider, model=model,
+                 base_url=s.ollama_url if s.llm_provider == "ollama" else "", api_key_ciphertext=key, is_default=True))
+    db.commit()
+
+
 def seed(db: Session) -> None:
+    seed_default_agent(db)
     for email, name, role in DEV_USERS:
         if not db.scalar(select(User).where(User.email == email)):
             db.add(User(email=email, name=name, role=role))

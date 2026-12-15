@@ -10,13 +10,14 @@ from sqlalchemy.orm import Session, selectinload
 from . import runs as run_manager
 from .agent import pipeline
 from .agent.validator import validate
-from .config import get_settings
 from .connectors.registry import CONNECTORS
 from .db import get_db
 from .models import (
-    Connection, Feedback, Question, QueryRun, SavedQuery, SchemaColumn, SchemaTable, User,
+    Agent, Connection, Feedback, Question, QueryRun, SavedQuery, SchemaColumn, SchemaTable, User, UserPreference,
 )
-from .security import current_user, make_token, require_admin, require_editor
+from .llm import DEFAULT_MODELS, PROVIDERS, get_provider
+from .llm.base import GenerateRequest, LLMError
+from .security import current_user, encrypt_secret, make_token, require_admin, require_editor
 from .services import (
     get_connection, get_credential, load_schema, make_user_connector, save_credential, sync_connection,
 )
@@ -56,8 +57,7 @@ def dev_login(body: LoginIn, db: Session = Depends(get_db)):
 
 @router.get("/me")
 def me(user: User = Depends(current_user)):
-    s = get_settings()
-    return {"user": user_out(user), "llm_provider": s.llm_provider, "suggestions": SUGGESTIONS}
+    return {"user": user_out(user), "suggestions": SUGGESTIONS}
 
 
 @router.get("/members")
@@ -90,6 +90,12 @@ class ConnectionIn(BaseModel):
     role: str = ""
     row_limit: int = Field(default=1000, ge=1, le=100000)
     timeout_s: int = Field(default=30, ge=1, le=600)
+    agent_id: int | None = None  # empty: use the default agent
+
+
+def _check_agent(db: Session, agent_id: int | None) -> None:
+    if agent_id is not None and not db.get(Agent, agent_id):
+        raise HTTPException(422, "That agent does not exist")
 
 
 def conn_out(c: Connection, db: Session, user: User) -> dict:
@@ -97,7 +103,7 @@ def conn_out(c: Connection, db: Session, user: User) -> dict:
     return {
         "id": c.id, "name": c.name, "type": c.type, "host": c.host, "port": c.port, "database": c.database,
         "warehouse": c.warehouse, "role": c.role, "row_limit": c.row_limit, "timeout_s": c.timeout_s,
-        "last_synced_at": c.last_synced_at, "table_count": len(tables),
+        "last_synced_at": c.last_synced_at, "agent_id": c.agent_id, "table_count": len(tables),
         "included_count": sum(t.included for t in tables),
         "has_credential": get_credential(db, c.id, user.id) is not None,  # the secret itself is never returned
     }
@@ -112,6 +118,7 @@ def list_connections(db: Session = Depends(get_db), user: User = Depends(current
 def create_connection(body: ConnectionIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     if body.type not in CONNECTORS:
         raise HTTPException(422, f"Type must be one of: {', '.join(CONNECTORS)}")
+    _check_agent(db, body.agent_id)
     c = Connection(**body.model_dump())
     db.add(c)
     db.commit()
@@ -121,6 +128,7 @@ def create_connection(body: ConnectionIn, db: Session = Depends(get_db), admin: 
 @router.patch("/connections/{cid}")
 def update_connection(cid: int, body: ConnectionIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     c = get_connection(db, cid)
+    _check_agent(db, body.agent_id)
     for k, v in body.model_dump().items():
         setattr(c, k, v)
     db.commit()
@@ -219,6 +227,129 @@ def patch_schema(cid: int, body: SchemaPatch, db: Session = Depends(get_db), adm
     return {"ok": True}
 
 
+# ---------- agents ----------
+class AgentIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    provider: str
+    model: str = Field(default="", max_length=200)
+    base_url: str = Field(default="", max_length=300)
+    max_tokens: int = Field(default=1500, ge=100, le=32000)
+    api_key: str | None = None  # write-only; omitted or empty keeps the stored key
+    is_default: bool = False
+
+
+def agent_out(a: Agent) -> dict:
+    return {
+        "id": a.id, "name": a.name, "provider": a.provider, "model": a.model, "base_url": a.base_url,
+        "max_tokens": a.max_tokens, "is_default": a.is_default,
+        "has_key": a.api_key_ciphertext is not None,  # the key itself is never returned
+    }
+
+
+def get_agent(db: Session, aid: int) -> Agent:
+    a = db.get(Agent, aid)
+    if not a:
+        raise HTTPException(404, "Agent not found")
+    return a
+
+
+def _apply_agent(db: Session, a: Agent, body: AgentIn) -> None:
+    if body.provider not in PROVIDERS:
+        raise HTTPException(422, f"Provider must be one of: {', '.join(PROVIDERS)}")
+    clash = db.scalar(select(Agent).where(Agent.name == body.name, Agent.id != (a.id or 0)))
+    if clash:
+        raise HTTPException(422, "Another agent already has that name")
+    a.name, a.provider, a.base_url, a.max_tokens = body.name, body.provider, body.base_url.strip(), body.max_tokens
+    a.model = body.model.strip() or DEFAULT_MODELS.get(body.provider, "")
+    if body.api_key:
+        a.api_key_ciphertext = encrypt_secret({"api_key": body.api_key.strip()})
+    if body.provider == "fake":
+        a.api_key_ciphertext = None
+    if body.is_default:
+        for other in db.scalars(select(Agent).where(Agent.is_default.is_(True))):
+            other.is_default = False
+        a.is_default = True
+    elif a.id is None and not db.scalar(select(Agent).where(Agent.is_default.is_(True))):
+        a.is_default = True  # the first agent is the default
+
+
+@router.get("/agents")
+def list_agents(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    return [agent_out(a) for a in db.scalars(select(Agent).order_by(Agent.id))]
+
+
+@router.post("/agents", status_code=201)
+def create_agent(body: AgentIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    a = Agent()
+    _apply_agent(db, a, body)
+    db.add(a)
+    db.commit()
+    return agent_out(a)
+
+
+@router.patch("/agents/{aid}")
+def update_agent(aid: int, body: AgentIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    a = get_agent(db, aid)
+    was_default = a.is_default
+    _apply_agent(db, a, body)
+    a.is_default = a.is_default or was_default  # unset a default by choosing another one
+    db.commit()
+    return agent_out(a)
+
+
+@router.delete("/agents/{aid}", status_code=204)
+def delete_agent(aid: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    a = get_agent(db, aid)
+    if a.is_default:
+        raise HTTPException(409, "This is the default agent. Make another agent the default first.")
+    db.delete(a)  # connections that used it fall back to the default (FK sets null)
+    db.execute(Connection.__table__.update().where(Connection.agent_id == aid).values(agent_id=None))
+    db.commit()
+
+
+@router.post("/agents/{aid}/test")
+def test_agent(aid: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    import time
+
+    a = get_agent(db, aid)
+    start = time.monotonic()
+    try:
+        r = get_provider(a).generate_sql(GenerateRequest(
+            "How many orders were placed last month?", "postgres",
+            "CREATE TABLE shop.orders (order_id integer PRIMARY KEY, order_date date);"))
+    except LLMError as e:
+        return {"ok": False, "message": str(e), "latency_ms": int((time.monotonic() - start) * 1000)}
+    return {"ok": True, "message": f"The agent answered with: {r.sql[:120]}",
+            "latency_ms": int((time.monotonic() - start) * 1000)}
+
+
+# ---------- user preferences ----------
+class PreferencesIn(BaseModel):
+    default_connection_id: int | None = None
+    results_page_size: int = Field(default=100, ge=10, le=1000)
+
+
+def prefs_out(p: UserPreference | None) -> dict:
+    return {"default_connection_id": p.default_connection_id if p else None,
+            "results_page_size": p.results_page_size if p else 100}
+
+
+@router.get("/me/preferences")
+def get_preferences(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    return prefs_out(db.get(UserPreference, user.id))
+
+
+@router.put("/me/preferences")
+def put_preferences(body: PreferencesIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    if body.default_connection_id is not None:
+        get_connection(db, body.default_connection_id)
+    p = db.get(UserPreference, user.id) or UserPreference(user_id=user.id)
+    p.default_connection_id, p.results_page_size = body.default_connection_id, body.results_page_size
+    db.add(p)
+    db.commit()
+    return prefs_out(p)
+
+
 # ---------- ask, estimate, runs ----------
 class AskIn(BaseModel):
     connection_id: int
@@ -229,7 +360,7 @@ def question_out(q: Question) -> dict:
     return {
         "id": q.id, "connection_id": q.connection_id, "question": q.text, "status": q.status, "message": q.message,
         "sql": q.generated_sql, "explanation": q.explanation, "tables_used": q.tables_used, "checks": q.checks,
-        "steps": getattr(q, "steps", []), "created_at": q.created_at,
+        "steps": getattr(q, "steps", []), "agent_id": q.agent_id, "created_at": q.created_at,
     }
 
 

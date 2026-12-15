@@ -3,8 +3,13 @@ export interface User { id: number; email: string; name: string; role: Role }
 export interface Connection {
   id: number; name: string; type: string; host: string; port: number | null; database: string;
   warehouse: string; role: string; row_limit: number; timeout_s: number; last_synced_at: string | null;
-  table_count: number; included_count: number; has_credential: boolean;
+  table_count: number; included_count: number; has_credential: boolean; agent_id: number | null;
 }
+export interface Agent {
+  id: number; name: string; provider: "fake" | "ollama" | "anthropic"; model: string; base_url: string;
+  max_tokens: number; is_default: boolean; has_key: boolean;
+}
+export interface Preferences { default_connection_id: number | null; results_page_size: number }
 export interface Check { name: string; status: "ok" | "fail" | "skip"; detail: string }
 export interface Answer {
   id: number; connection_id: number; question: string; status: "ok" | "refused" | "unsupported" | "error";
