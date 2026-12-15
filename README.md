@@ -9,6 +9,7 @@ This is the **local MVP**: a test model stands in for the AI and a sample shop d
 - [Run with Docker](#run-with-docker) (recommended)
 - [Run locally without Docker](#run-locally-without-docker)
 - [Configuration](#configuration)
+- [User guide](docs/USER_GUIDE.md): configure databases, tables and AI agents, ask, run and save queries
 - [What it does](#what-it-does)
 - [Tests](#tests)
 - [Troubleshooting](#troubleshooting)
@@ -140,6 +141,10 @@ Both sit behind one interface (`backend/app/llm/base.py`), so a new provider is 
 ### Connecting your own database
 
 Sign in as Asha Admin, open **Configuration > Database**, add a connection (PostgreSQL, Snowflake or Oracle), then add your own database login for it. Choose **Choose tables**, sync the schema and tick the tables the AI may use. Use a read-only database login. When QueryWise runs in Docker, `localhost` means the container, so use `host.docker.internal` (Docker Desktop) to reach a database on your machine.
+
+## Using the app
+
+The [user guide](docs/USER_GUIDE.md) walks through adding a database, syncing the schema, choosing which tables the AI may use, configuring AI agents, asking questions, running and saving queries, and your preferences.
 
 ## What it does
 
