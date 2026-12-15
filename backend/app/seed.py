@@ -1,5 +1,6 @@
 """Development seed: users, and the sample shop connection (schema synced with sensible defaults)."""
 import logging
+import time
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -39,11 +40,15 @@ def seed(db: Session) -> None:
 
 def sync_demo(db: Session, conn: Connection) -> None:
     admin = db.scalar(select(User).where(User.role == "admin"))
-    try:
-        sync_connection(db, conn, make_user_connector(db, conn, admin))
-    except Exception as e:  # noqa: BLE001 - database may not be up yet; admin can press Sync
-        log.warning("Sample database not reachable yet (%s). Press Sync on the Connections page.", e)
-        return
+    for attempt in range(1, get_settings().seed_sync_attempts + 1):  # sample database may still be starting
+        try:
+            sync_connection(db, conn, make_user_connector(db, conn, admin))
+            break
+        except Exception as e:  # noqa: BLE001
+            if attempt == get_settings().seed_sync_attempts:
+                log.warning("Sample database not reachable (%s). Press Sync on the Connections page.", e)
+                return
+            time.sleep(3)
     for t in db.scalars(select(SchemaTable).where(SchemaTable.connection_id == conn.id)):
         t.included = t.schema == "shop" and t.name not in EXCLUDED_TABLES
         for c in t.columns:

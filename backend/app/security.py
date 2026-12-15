@@ -37,8 +37,12 @@ def make_token(user_id: int, ttl_s: int = 12 * 3600) -> str:
     return f"{body}.{sig}"
 
 
-def current_user(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> User:
-    token = authorization.removeprefix("Bearer ").strip()
+def current_user(
+    authorization: str = Header(default=""), x_qw_token: str = Header(default=""), db: Session = Depends(get_db)
+) -> User:
+    # X-QW-Token is what the web app sends, so a reverse proxy can keep the standard Authorization
+    # header for its own shared login. Authorization: Bearer still works for API clients and tests.
+    token = x_qw_token.strip() or authorization.removeprefix("Bearer ").strip()
     try:
         uid, exp, sig = token.split(".")
         good = hmac.new(_key(), f"{uid}.{exp}".encode(), hashlib.sha256).hexdigest()
