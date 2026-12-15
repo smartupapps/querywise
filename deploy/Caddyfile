@@ -1,0 +1,16 @@
+# SITE_ADDRESS: a domain name (Caddy gets a free HTTPS certificate automatically) or ":80" for plain HTTP by IP.
+{$SITE_ADDRESS::80} {
+	# QueryWise has development sign-in only (pick a user), so the whole site sits behind one shared login.
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

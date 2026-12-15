@@ -1,0 +1,66 @@
+# Shared hosted test environment: one small VM, `docker compose up -d` from this folder.
+# Differences from the laptop setup: built images (no reload, no source mounts), secrets from .env,
+# only ports 80/443 exposed, HTTPS and a shared login via Caddy. Still the fake test model by default.
+name: querywise-test
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile.prod
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set in .env}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?set in .env}
+    volumes: [caddy-data:/data]
+    depends_on: [api]
+
+  api:
+    build: ../backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://querywise:${APPDB_PASSWORD:?set in .env}@appdb:5432/querywise
+      MASTER_KEY: ${MASTER_KEY:?set in .env}
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      SEED_DEMO: "true"
+      SAMPLEDB_HOST: sampledb
+      SAMPLEDB_PORT: "5432"
+    depends_on:
+      appdb: { condition: service_healthy }
+      sampledb: { condition: service_healthy }
+
+  appdb:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: querywise
+      POSTGRES_PASSWORD: ${APPDB_PASSWORD:?set in .env}
+      POSTGRES_DB: querywise
+    volumes: [appdb-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U querywise"]
+      interval: 3s
+      retries: 20
+
+  sampledb:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres  # sample data only, not reachable from outside the compose network
+      POSTGRES_DB: sampledb
+    volumes:
+      - ../sampledb/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ../sampledb/02_seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sampledb"]
+      interval: 3s
+      retries: 20
+
+volumes:
+  appdb-data:
+  caddy-data:
