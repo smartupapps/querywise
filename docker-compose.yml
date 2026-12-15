@@ -1,0 +1,67 @@
+# One `docker compose up` starts QueryWise on a laptop. Local only; no cloud deployment yet.
+services:
+  web:
+    build: ./frontend
+    ports: ["5173:5173"]
+    environment:
+      API_URL: http://api:8000
+    volumes:
+      - ./frontend/src:/app/src
+    depends_on: [api]
+
+  api:
+    build: ./backend
+    ports: ["8000:8000"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://querywise:querywise@appdb:5432/querywise
+      SAMPLEDB_HOST: sampledb
+      SAMPLEDB_PORT: "5432"
+      OLLAMA_URL: http://ollama:11434
+    volumes:
+      - ./backend/app:/srv/app
+    depends_on:
+      appdb: { condition: service_healthy }
+      sampledb: { condition: service_healthy }
+
+  # QueryWise's own data (users, connections, encrypted logins, history, saved queries)
+  appdb:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: querywise
+      POSTGRES_PASSWORD: querywise
+      POSTGRES_DB: querywise
+    volumes: [appdb-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U querywise"]
+      interval: 3s
+      retries: 20
+
+  # The database users ask questions about: the sample shop, seeded on first start
+  sampledb:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sampledb
+    ports: ["5433:5432"]
+    volumes:
+      - ./sampledb/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./sampledb/02_seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sampledb"]
+      interval: 3s
+      retries: 20
+
+  # Optional local model: docker compose --profile ollama up, then LLM_PROVIDER=ollama in .env
+  ollama:
+    image: ollama/ollama
+    profiles: ["ollama"]
+    ports: ["11434:11434"]
+    volumes: [ollama-data:/root/.ollama]
+
+volumes:
+  appdb-data:
+  ollama-data:
