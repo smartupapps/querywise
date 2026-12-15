@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type Connection } from "../api";
-import { Modal, errText, useConnections, useSession, useToast } from "../ui";
+import { Modal, errText, useAgents, useConnections, useSession, useToast } from "../ui";
 
 interface TestResult { ok: boolean; message: string; can_write: boolean; warnings: string[] }
 const LABEL: Record<string, string> = { postgres: "PostgreSQL", snowflake: "Snowflake", oracle: "Oracle" };
@@ -8,6 +8,7 @@ const LABEL: Record<string, string> = { postgres: "PostgreSQL", snowflake: "Snow
 export default function ConnectionsPage({ onTables }: { onTables: () => void }) {
   const { user } = useSession();
   const { list, reload } = useConnections();
+  const agents = useAgents().list ?? [];
   const [adding, setAdding] = useState(false);
   const [login, setLogin] = useState<Connection | null>(null);
   const [results, setResults] = useState<Record<number, TestResult | "busy">>({});
@@ -19,6 +20,11 @@ export default function ConnectionsPage({ onTables }: { onTables: () => void }) 
     try { const t = await api<TestResult>(`/connections/${c.id}/test`, { body: {} }); setResults((r) => ({ ...r, [c.id]: t })); }
     catch (e) { setResults((r) => { const n = { ...r }; delete n[c.id]; return n; }); toast(errText(e)); }
   };
+  const setAgent = async (c: Connection, agentId: number | null) => {
+    const { name, type, host, port, database, warehouse, role, row_limit, timeout_s } = c;
+    try { await api(`/connections/${c.id}`, { method: "PATCH", body: { name, type, host, port, database, warehouse, role, row_limit, timeout_s, agent_id: agentId } }); reload(); }
+    catch (e) { toast(errText(e)); }
+  };
   const sync = async (c: Connection) => {
     toast("Syncing schema…");
     try { const s = await api<{ tables: number; added: number }>(`/connections/${c.id}/sync`, { body: {} }); toast(`Found ${s.tables} tables (${s.added} new, excluded until you include them)`); reload(); }
@@ -28,7 +34,7 @@ export default function ConnectionsPage({ onTables }: { onTables: () => void }) 
   return (
     <div>
       <div className="page-head">
-        <div><h1 className="title">Connections</h1><p className="muted">Databases QueryWise can ask. Each person adds their own database login, so the database's own permissions always apply.</p></div>
+        <div><h2 className="h3">Databases</h2><p className="muted">Databases QueryWise can ask. Each person adds their own database login, so the database's own permissions always apply.</p></div>
         {admin && <button className="btn primary" onClick={() => setAdding(true)}>Add connection</button>}
       </div>
       {list && list.length === 0 && <div className="card muted">No connections yet.{admin ? " Add one to get started." : " Ask an admin to add one."}</div>}
@@ -43,6 +49,10 @@ export default function ConnectionsPage({ onTables }: { onTables: () => void }) 
                 <div><dt>Tables allowed</dt><dd>{c.included_count} of {c.table_count}</dd></div>
                 <div><dt>Row limit</dt><dd>{c.row_limit.toLocaleString()}</dd></div>
                 <div><dt>Timeout</dt><dd>{c.timeout_s}s</dd></div>
+                <div><dt>Agent</dt><dd>{admin
+                  ? <select aria-label={`Agent for ${c.name}`} value={c.agent_id ?? ""} onChange={(e) => setAgent(c, e.target.value ? Number(e.target.value) : null)}>
+                      <option value="">Default agent</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+                  : (agents.find((a) => a.id === c.agent_id)?.name ?? "Default agent")}</dd></div>
               </dl>
               <div className="row">
                 <span className={`tag ${c.has_credential ? "good" : "warn"}`}>{c.has_credential ? "Your login is set" : "Add your login"}</span>

@@ -6,13 +6,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api import router
 from .config import get_settings
-from .db import Base, SessionLocal, engine
+from .db import Base, SessionLocal, ensure_columns, engine
 from .seed import seed
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
+    ensure_columns()
     with SessionLocal() as db:
         seed(db)
     yield
