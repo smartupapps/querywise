@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     default_timeout_s: int = 30
 
     seed_demo: bool = True
+    seed_sync_attempts: int = 10  # tries (3 s apart) while the sample database is starting
     sampledb_host: str = "localhost"
     sampledb_port: int = 5432
     sampledb_name: str = "sampledb"

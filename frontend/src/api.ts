@@ -37,7 +37,7 @@ export class ApiError extends Error {
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     method: init.method ?? (init.body ? "POST" : "GET"),
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { "Content-Type": "application/json", ...(token ? { "X-QW-Token": token } : {}) },
     body: init.body ? JSON.stringify(init.body) : undefined,
   });
   if (res.status === 204) return undefined as T;
@@ -51,7 +51,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
 }
 
 export async function downloadCsv(runId: number) {
-  const res = await fetch(`/api/v1/runs/${runId}/export`, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await fetch(`/api/v1/runs/${runId}/export`, { headers: { "X-QW-Token": token } });
   if (!res.ok) throw new ApiError(res.status, "These results have expired. Run the query again.");
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
