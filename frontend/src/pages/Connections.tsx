@@ -101,8 +101,19 @@ function LoginModal({ conn, onClose, onDone }: { conn: Connection; onClose: () =
 function AddModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ name: "", type: "postgres", host: "", port: "", database: "", warehouse: "", role: "", row_limit: 1000, timeout_s: 30 });
   const [err, setErr] = useState("");
-  const set = (k: string, v: string | number) => setF({ ...f, [k]: v });
+  const [login, setLogin] = useState({ username: "", password: "", private_key: "" });
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<TestResult | null>(null);
+  const set = (k: string, v: string | number) => { setF({ ...f, [k]: v }); setResult(null); };
+  const setLog = (k: string, v: string) => { setLogin({ ...login, [k]: v }); setResult(null); };
   const sf = f.type === "snowflake";
+  const canTest = !!f.host && !!f.database && !!login.username && (!!login.password || !!login.private_key);
+  const testIt = async () => {
+    setTesting(true); setResult(null); setErr("");
+    try { setResult(await api<TestResult>("/connections/test", { body: { ...f, name: f.name || "New connection", port: f.port ? Number(f.port) : null, ...login } })); }
+    catch (er) { setErr(errText(er)); }
+    finally { setTesting(false); }
+  };
   return (
     <Modal title="Add connection" onClose={onClose}>
       <form onSubmit={async (e) => {
@@ -123,8 +134,16 @@ function AddModal({ onClose, onDone }: { onClose: () => void; onDone: () => void
         <div className="two">
           <label className="field"><span>Row limit</span><input type="number" min={1} value={f.row_limit} onChange={(e) => set("row_limit", Number(e.target.value))} /></label>
           <label className="field"><span>Timeout (seconds)</span><input type="number" min={1} value={f.timeout_s} onChange={(e) => set("timeout_s", Number(e.target.value))} /></label></div>
+        <p className="muted small">To try these settings before saving, enter a database login. It is used for the test only and is not stored.</p>
+        <div className="two">
+          <label className="field"><span>Test user name</span><input value={login.username} onChange={(e) => setLog("username", e.target.value)} autoComplete="off" /></label>
+          <label className="field"><span>Test password</span><input type="password" value={login.password} onChange={(e) => setLog("password", e.target.value)} autoComplete="new-password" /></label></div>
+        {sf && <label className="field"><span>Or RSA private key (PEM)</span><textarea rows={3} className="code" value={login.private_key} onChange={(e) => setLog("private_key", e.target.value)} /></label>}
+        {result && <div className={`note ${result.ok ? "ok" : "bad"}`} role="status">{result.message}{result.warnings.map((w) => <div key={w}>{w}</div>)}</div>}
         {err && <div className="note bad">{err}</div>}
-        <div className="row end"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!f.name || !f.host || !f.database}>Add</button></div>
+        <div className="row end"><button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn" disabled={!canTest || testing} onClick={testIt}>{testing ? "Testing…" : "Test connection"}</button>
+          <button className="btn primary" disabled={!f.name || !f.host || !f.database}>Add</button></div>
       </form>
     </Modal>
   );

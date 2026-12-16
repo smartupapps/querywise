@@ -43,6 +43,26 @@ def test_connection_test_warns_about_writes(client, admin):
     assert r["ok"] is True and r["can_write"] is False
 
 
+def test_draft_connection_test_saves_nothing(client, admin, analyst):
+    before = len(client.get(f"{API}/connections", headers=admin).json())
+    body = {"type": "postgres", "host": "127.0.0.1", "port": 1, "database": "x", "username": "u", "password": "secret-pw",
+            "timeout_s": 1}
+    r = client.post(f"{API}/connections/test", json=body, headers=admin)
+    assert r.status_code == 200 and r.json()["ok"] is False
+    assert "secret-pw" not in r.text
+    assert len(client.get(f"{API}/connections", headers=admin).json()) == before
+    assert client.post(f"{API}/connections/test", json=body, headers=analyst).status_code == 403
+    assert client.post(f"{API}/connections/test", json={**body, "type": "mysql"}, headers=admin).status_code == 422
+
+
+@needs_sampledb
+def test_draft_connection_test_good_login(client, admin):
+    body = {"type": "postgres", "host": "localhost", "port": 5432, "database": "sampledb", "username": "analyst",
+            "password": "analyst"}
+    r = client.post(f"{API}/connections/test", json=body, headers=admin).json()
+    assert r["ok"] is True
+
+
 @needs_sampledb
 def test_sample_questions(client, analyst):
     for q in ["How many orders were placed last month?", "What are the top 5 products by revenue this year?",

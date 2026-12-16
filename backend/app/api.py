@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session, selectinload
 from . import runs as run_manager
 from .agent import pipeline
 from .agent.validator import validate
-from .connectors.registry import CONNECTORS
+from .connectors.base import ConnParams
+from .connectors.registry import CONNECTORS, make_connector
 from .db import get_db
 from .models import (
     Agent, Connection, Feedback, Question, QueryRun, SavedQuery, SchemaColumn, SchemaTable, User, UserPreference,
@@ -152,6 +153,29 @@ def put_credential(cid: int, body: CredentialIn, db: Session = Depends(get_db), 
     get_connection(db, cid)
     secret = {k: v for k, v in {"password": body.password, "private_key": body.private_key}.items() if v}
     save_credential(db, cid, user.id, body.username, secret)
+
+
+class ConnectionDraftTestIn(ConnectionIn):
+    """Unsaved connection settings plus a login, so an admin can try them before saving."""
+    name: str = Field(default="New connection", max_length=100)
+    username: str = Field(min_length=1)
+    password: str = ""
+    private_key: str = ""
+
+
+@router.post("/connections/test")
+def test_connection_draft(body: ConnectionDraftTestIn, admin: User = Depends(require_admin)):
+    """Try a connection before it is saved. Nothing is stored, and the login is never echoed back."""
+    if body.type not in CONNECTORS:
+        raise HTTPException(422, f"Type must be one of: {', '.join(CONNECTORS)}")
+    secret = {k: v for k, v in {"password": body.password, "private_key": body.private_key}.items() if v}
+    connector = make_connector(
+        ConnParams(
+            type=body.type, host=body.host, port=body.port, database=body.database, warehouse=body.warehouse,
+            role=body.role, username=body.username, secret=secret, timeout_s=body.timeout_s,
+        )
+    )
+    return connector.test().__dict__
 
 
 @router.post("/connections/{cid}/test")
