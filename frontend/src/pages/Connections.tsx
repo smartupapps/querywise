@@ -118,7 +118,12 @@ function AddModal({ onClose, onDone }: { onClose: () => void; onDone: () => void
     <Modal title="Add connection" onClose={onClose}>
       <form onSubmit={async (e) => {
         e.preventDefault();
-        try { await api("/connections", { body: { ...f, port: f.port ? Number(f.port) : null } }); onDone(); } catch (er) { setErr(errText(er)); }
+        try {
+          const c = await api<Connection>("/connections", { body: { ...f, port: f.port ? Number(f.port) : null } });
+          // A login typed for the test becomes the admin's own login for this connection.
+          if (canTest) await api(`/connections/${c.id}/credential`, { method: "PUT", body: login });
+          onDone();
+        } catch (er) { setErr(errText(er)); }
       }}>
         <label className="field"><span>Name</span><input value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus /></label>
         <label className="field"><span>Database type</span>
@@ -134,7 +139,7 @@ function AddModal({ onClose, onDone }: { onClose: () => void; onDone: () => void
         <div className="two">
           <label className="field"><span>Row limit</span><input type="number" min={1} value={f.row_limit} onChange={(e) => set("row_limit", Number(e.target.value))} /></label>
           <label className="field"><span>Timeout (seconds)</span><input type="number" min={1} value={f.timeout_s} onChange={(e) => set("timeout_s", Number(e.target.value))} /></label></div>
-        <p className="muted small">To try these settings before saving, enter a database login. It is used for the test only and is not stored.</p>
+        <p className="muted small">To try these settings before saving, enter a database login. If you add the connection, it is also saved as your own login for it, encrypted.</p>
         <div className="two">
           <label className="field"><span>Test user name</span><input value={login.username} onChange={(e) => setLog("username", e.target.value)} autoComplete="off" /></label>
           <label className="field"><span>Test password</span><input type="password" value={login.password} onChange={(e) => setLog("password", e.target.value)} autoComplete="new-password" /></label></div>
